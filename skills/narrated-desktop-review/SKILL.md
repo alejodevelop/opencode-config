@@ -1,6 +1,6 @@
 ---
 name: Narrated Desktop Review
-description: Record a user's manual review or bug demonstration in a native Windows app (WinForms, WPF, WinUI or Win32) and turn it into reproducible steps with timestamped evidence.
+description: Use when a user wants to drive, review, narrate, or demonstrate a problem in a native Windows app (WinForms, WPF, WinUI or Win32). Record the session and turn it into reproducible steps with timestamped evidence. Use narrated-browser-review for web apps instead.
 ---
 
 # Narrated Desktop Review
@@ -18,7 +18,9 @@ The user drives the app. The agent prepares evidence and replays an agreed scena
 
 ## Capture
 
-1. Agree how to signal the end and who will stop the recording. Start capture only when the user confirms readiness. For a test build that integrates `WinFormsReviewKeys.cs`, tell the user which shortcuts are recorded. For **timed WinApp takes**, run `scripts/Record-WinAppReview.ps1` in a dedicated Windows PowerShell process with `-WinAppExe <native-exe> -Hwnd <verified-HWND> -EvidenceDirectory <native-dir> -DurationSec <seconds>`. Use the same evidence directory configured in the app and check that `Tab` appears in the test clip's `keys.ndjson`. The wrapper manages the recording marker; do not create it manually. OBS, untimed takes, and builds without the integration continue with visual evidence; report that direct key capture is unavailable. Notes and spoken markers are optional. Let the user control the window during the demonstration.
+1. Agree how to signal the end and who will stop the recording. Start capture only when the user confirms readiness (for example, «listo»). Tell them to begin only after confirming the recorder is active. Notes and spoken markers are optional; let the user control the window.
+   - **Direct key capture:** when the app is an instrumented WinForms test build and the WinApp take has a fixed duration, tell the user which shortcuts are recorded. Run `scripts/Record-WinAppReview.ps1` in a dedicated Windows PowerShell process with `-WinAppExe <native-exe> -Hwnd <verified-HWND> -EvidenceDirectory <native-dir> -DurationSec <seconds>`. From WSL, copy the wrapper to the local Windows evidence directory and run that copy. Use the same evidence directory configured in the app and verify `Tab` in the test clip's `keys.ndjson`. The wrapper manages the recording marker; do not create it manually.
+   - **Without direct key capture:** for OBS, untimed takes, or builds without the integration, continue with visual evidence and report the gap.
 2. Stop the recorder cleanly. On early stop, the keyboard lease can still be active while WinApp finalizes the video. Revoke it by removing `recording.active` if the take ends early; confirm it is absent before resuming sensitive work. Verify playback through the last relevant moment and verify audio if requested. Save a final UI snapshot or screenshot and relevant app log excerpts from the same interval. For WinApp CLI, check `review.frames/manifest.json` for a partial or truncated index even if the MP4 plays through. Keep partial evidence and label any gaps.
 
 ## Select evidence for the agent

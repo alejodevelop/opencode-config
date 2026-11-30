@@ -5,6 +5,28 @@ El usuario maneja la app y el agente relaciona el video, las observaciones y
 los diagnósticos para reconstruir la prueba. Puedes usar el cliente en Windows
 o en WSL. Esta guía no habilita control remoto del escritorio.
 
+## Cuándo usarla y cómo pedirla
+
+Usa esta revisión cuando quieras manejar tú una app nativa de Windows para
+demostrar un fallo, revisar un cambio o descubrir comportamientos inesperados.
+Para páginas web usa `narrated-browser-review`.
+
+En el chat de OpenCode, con la app de pruebas abierta:
+
+> @narrated-desktop-review Quiero revisar esta app y ver qué pasa al pegar un valor en un campo.
+
+También puedes pedir «Inicia una revisión narrada de escritorio de esta app».
+El agente confirma la ventana y el modo de captura. Di **«listo»** cuando
+tengas la app al frente; empieza a interactuar cuando el agente avise que ya
+está grabando. Di **«terminé»** al acabar. No necesitas narrar ni indicar
+minutos: el agente busca cambios en la grabación y los verifica en imágenes.
+
+| Si necesitas… | Usa… |
+| --- | --- |
+| Grabación de la ventana con clics indexados | WinApp CLI |
+| Ventana y micrófono en la misma toma | OBS; sin índice de clics ni captura directa de teclas |
+| Teclas de navegación y atajos recibidos por el formulario | WinApp CLI con duración fija y [una app WinForms instrumentada](#teclas-en-una-app-de-pruebas-winforms) |
+
 ## Instalar
 
 1. En el entorno donde ejecutes tu cliente, [instala las skills con `desktop`
@@ -53,9 +75,8 @@ en Windows.
 
 ## Probar el flujo
 
-1. Abre una instancia de pruebas de tu app en Windows con datos ficticios.
-   En el chat pide: «Inicia una revisión narrada de escritorio de esta app».
-   Identifica la instancia o comparte su PID. El agente confirma la ventana
+1. Abre una instancia de pruebas con datos ficticios. Identifícala o comparte
+   su PID. El agente confirma la ventana
    con `winapp ui list-windows -a <PID> --json`, usa su identificador (HWND)
    para guardar la inspección inicial y espera a que estés listo.
 2. Haz un clip corto de prueba. Comprueba que se vea el diálogo que vas a
@@ -80,8 +101,8 @@ en Windows.
    qué esperabas y qué pasó. Escribe **«terminé»** al acabar y detén la
    grabación según lo acordado. Comprueba que el agente pueda reconstruir
    el recorrido con tiempos, fotogramas legibles y diagnósticos relevantes,
-    sin inferir teclas a partir del video ni asumir qué control recibió cada
-    clic. El agente indicará si pudo reproducir el caso.
+   sin inferir teclas a partir del video ni asumir qué control recibió cada
+   clic. El agente indicará si pudo reproducir el caso.
 
 ## Qué recibe el agente
 
