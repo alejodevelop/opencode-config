@@ -4,9 +4,8 @@ Configuraciones globales de OpenCode V2 y Codex CLI, listas para instalar
 manualmente y sin credenciales. Elige el cliente que quieras usar:
 
 - [Configurar OpenCode](#configurar-opencode): usa OmniRoute como proveedor.
-- [Acceso móvil y revisión grabada en Windows + WSL](docs/revision-movil-wsl.md): retoma OpenCode y prueba una app desde Android sin perder la captura.
 - [Configurar Codex CLI](#configurar-codex-cli): usa OpenAI directamente con tu cuenta de ChatGPT.
-- [Instalar las skills compartidas](#instalar-las-skills-compartidas): sirve para cualquiera de los dos, sin instalar el otro.
+- [Instalar las skills compartidas](#instalar-las-skills-compartidas): elige revisión web, de escritorio o ambas.
 
 Ejecuta los comandos de copia desde la raíz del repositorio. No apuntes
 `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR` ni `CODEX_HOME` al checkout: las
@@ -109,20 +108,46 @@ Esta configuración no incluye Plane ni Gitea.
 
 ## Instalar las skills compartidas
 
-Ambos clientes leen `~/.agents/skills/`. Instálalas una sola vez. Los comandos
-copian cada directorio completo, incluidos sus archivos de apoyo, sin
-sobrescribir skills instaladas. Si ya tienes una skill con el mismo nombre,
-revisa las diferencias antes de actualizarla.
+Ambos clientes leen `~/.agents/skills/`. Instala las skills comunes y elige
+qué tipo de **aplicación vas a revisar**, independientemente de cómo abras
+OpenCode o Codex:
+
+| Opción | Skills de revisión | Preparación |
+| --- | --- | --- |
+| `web` | `agent-browser` y `narrated-browser-review` | Instala [`agent-browser` y Chromium](https://agent-browser.dev/installation). Para revisar desde Android con OpenCode, sigue la [guía de acceso móvil en Windows + WSL](docs/revision-movil-wsl.md). |
+| `desktop` | `narrated-desktop-review` | Sigue la [guía para apps nativas de Windows](docs/revision-escritorio-windows.md). Usa WinApp CLI y, si quieres grabar voz, OBS. No necesita Chromium ni noVNC. |
+| `both` | Las skills de web y escritorio | Sigue la preparación de ambos flujos. El agente elige según la interfaz que vas a probar. |
+
+Desde la raíz del repositorio, ejecuta este bloque en Bash (Git Bash si
+ejecutas el cliente directamente en Windows, o Bash en WSL si lo ejecutas
+allí). Cambia `review=web` por la opción que quieras. Los comandos copian cada
+skill completa sin sobrescribir ni desinstalar las que ya tienes. Si vienes
+de un snapshot anterior, revisa e integra los cambios de `incremental-delivery`
+en tu copia instalada para que reconozca el flujo de escritorio. Si quieres
+dejar de usar una skill ya instalada, revisa tu copia antes de retirarla.
 
 ```bash
-mkdir -p "$HOME/.agents/skills" &&
-for src in skills/*/; do
-  name=${src%/}
-  dest="$HOME/.agents/skills/${name##*/}"
-  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
-    cp -R "$src" "$dest" || break
-  fi
-done
+(
+  review=web
+  case "$review" in
+    web|desktop|both) ;;
+    *) printf '%s\n' 'Elige web, desktop o both.' >&2; exit 1 ;;
+  esac
+
+  skills_dir="$HOME/.agents/skills"
+  mkdir -p "$skills_dir" || exit 1
+  for src in skills/*/; do
+    name=${src%/}
+    name=${name##*/}
+    case "$review:$name" in
+      desktop:agent-browser|desktop:narrated-browser-review|web:narrated-desktop-review) continue ;;
+    esac
+    dest="$skills_dir/$name"
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      cp -R "$src" "$dest" || exit 1
+    fi
+  done
+)
 ```
 
 Cada `skills/<nombre>/SKILL.md` describe cuándo usarla y qué herramientas
