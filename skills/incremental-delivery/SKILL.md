@@ -29,7 +29,10 @@ For each slice:
 2. Run fresh focused checks and broader repository-required checks.
 3. Never weaken, delete, skip, or rewrite a failing test merely to obtain green. Change it only for a user-approved requirement change or when demonstrably incorrect; explain why first.
 4. Present the behavior, verification evidence, and concise manual test steps.
-5. If web UI exists, invoke `narrated-browser-review`, make the UI runnable, and wait for the user's instrumented manual review. For other UI, make it runnable and wait for manual review. Automated UI tests do not replace either review.
+5. Make the changed UI runnable and wait for the user's manual review. Automated UI tests do not replace it.
+   - Browser UI: invoke `narrated-browser-review`.
+   - Native Windows UI: invoke `narrated-desktop-review`.
+   - Use both when the slice changes both surfaces. If a matching skill or its tools are unavailable, report what is missing and ask whether to set it up or proceed with an unrecorded manual review. Other UI uses manual review without a required capture tool.
 6. Wait for explicit approval of this slice. That approval authorizes its commit and push to the work-item branch; work-item approval alone does not.
 7. After the approved commit and push, synchronize Plane according to `plane-workitem-development` when applicable.
 8. Repeat on the same branch until every planned slice for the work item is approved and validated.

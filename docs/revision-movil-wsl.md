@@ -25,7 +25,8 @@ Si ya tienes Ubuntu 24.04 en WSL 2, no hace falta reinstalarla.
 
 ## 1. Entrar a OpenCode Web
 
-1. En WSL, [instala OpenCode V2, tu configuración y las skills](../README.md#configurar-opencode).
+1. En WSL, [instala OpenCode V2 y tu configuración](../README.md#configurar-opencode).
+   Elige [`web` o `both` al instalar las skills](../README.md#instalar-las-skills-compartidas).
    Abre OpenCode normalmente en tu repo, **sin `--standalone`**. Ejecuta
    `opencode service status` en WSL y anota el puerto del servicio compartido;
    no asumas que será el mismo en otra instalación.
