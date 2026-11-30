@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 BUCKET_MS = 2000
@@ -13,6 +14,9 @@ PIXEL_THRESHOLD = [0] * 32 + [255] * 224
 FRAME_NAME = re.compile(r"frames/frame-\d+-t\d+\.jpg")
 FRAME_PTS = re.compile(rb"^\[Parsed_showinfo_\d+ @ [^\]]+\] n:\s*\d+\s+pts:\s*(-?\d+)\s")
 TIME_BASE = re.compile(rb"^\[Parsed_showinfo_\d+ @ [^\]]+\] config in time_base:\s*(\d+)/(\d+)")
+REVIEW_KEYS = frozenset(("Tab", "Shift+Tab", "Enter", "Escape", "Up", "Down", "Left", "Right",
+                         "Home", "End", "PageUp", "PageDown", "Backspace", "Delete",
+                         "Ctrl+C", "Ctrl+V", "Ctrl+X"))
 
 
 def reference(sample):
@@ -204,22 +208,94 @@ def obs_timeline(video, stills, fps):
              "indexedThroughMs": old_ref["elapsedMs"], "analysisFps": fps, "windowMs": BUCKET_MS}, *windows]
 
 
+def start_epoch_ms(value):
+    stamp = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    if stamp.utcoffset() is None:
+        raise ValueError("Recording start must include a UTC offset")
+    delta = stamp - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return delta // datetime.resolution // 1000
+
+
+def include_keys(entries, path, start_ms, end_ms):
+    capture, *windows = entries
+    if end_ms <= start_ms:
+        capture["keyboardWarning"] = "Invalid take bounds; keyboard evidence not aligned."
+        return [capture, *windows]
+    by_start = {window["startMs"]: window for window in windows}
+    warnings = []
+    ignored = 0
+    try:
+        with path.open("rb") as stream:
+            for number, line in enumerate(stream):
+                try:
+                    row = json.loads(line.decode("utf-8-sig" if number == 0 else "utf-8"))
+                    stamp, key = (row.get("utcMs"), row.get("key")) if isinstance(row, dict) else (None, None)
+                except (ValueError, RecursionError):
+                    stamp, key = None, None
+                if type(stamp) is not int or not isinstance(key, str) or key not in REVIEW_KEYS:
+                    ignored += 1
+                    continue
+                if not start_ms <= stamp < end_ms:
+                    continue
+                ms = stamp - start_ms
+                start = ms // BUCKET_MS * BUCKET_MS
+                window = by_start.setdefault(start, {"type": "window", "startMs": start,
+                                                      "endMs": start + BUCKET_MS, "clicks": [], "visual": []})
+                event = {"elapsedMs": ms, "key": key}
+                if ms > capture["indexedThroughMs"]:
+                    event["outsideVisualCoverage"] = True
+                window.setdefault("keys", []).append(event)
+    except OSError:
+        warnings.append("Could not finish reading the keyboard log.")
+    if any("keys" in window for window in by_start.values()):
+        capture.update(keyboard="app-received", keyboardAlignment="approximate-utc")
+    else:
+        warnings.append("No keyboard events were available within the take bounds.")
+    if ignored:
+        warnings.append(f"Ignored {ignored} invalid or unsupported keyboard rows.")
+    if warnings:
+        capture["keyboardWarning"] = " ".join(warnings)
+    for window in by_start.values():
+        if "keys" in window:
+            window["keys"].sort(key=lambda event: event["elapsedMs"])
+    return [capture, *(by_start[start] for start in sorted(by_start))]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="WinApp .frames directory or OBS MKV/MP4; writes NDJSON to stdout")
     parser.add_argument("--stills", type=Path, help="Fresh output directory for selected OBS stills")
     parser.add_argument("--fps", type=int, default=10, help="OBS analysis sampling rate (1–30; default 10)")
+    parser.add_argument("--keys", type=Path, help="Completed app-received key log from this take")
+    parser.add_argument("--recording-start-utc", help="OBS start time with UTC offset (required with OBS keys)")
+    parser.add_argument("--recording-end-utc", help="OBS stop time with UTC offset (required with OBS keys)")
     args = parser.parse_args()
     try:
         source = args.source.resolve()
         if source.is_dir():
-            if args.stills:
-                parser.error("--stills applies only to OBS videos")
+            if args.stills or args.recording_start_utc or args.recording_end_utc:
+                parser.error("--stills and --recording-*-utc apply only to OBS videos")
             entries = timeline(source)
+            if args.keys:
+                manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8-sig"))
+                entries = list(entries)
+                try:
+                    start_ms = start_epoch_ms(manifest["startedUtc"])
+                    duration_ms = manifest["timing"]["elapsedMs"]
+                    if manifest["status"] == "truncated":
+                        duration_ms = start_epoch_ms(manifest["completedUtc"]) - start_ms
+                    if type(duration_ms) is not int:
+                        raise ValueError("Invalid duration")
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    entries[0]["keyboardWarning"] = "No valid take bounds in the WinApp manifest."
+                else:
+                    entries = include_keys(entries, args.keys, start_ms, start_ms + duration_ms)
         else:
             if (not source.is_file() or source.suffix.lower() not in {".mp4", ".mkv"} or not args.stills
                     or not 1 <= args.fps <= 30):
                 parser.error("OBS needs an existing .mp4/.mkv, --stills and 1–30 FPS")
+            if len({bool(args.keys), bool(args.recording_start_utc), bool(args.recording_end_utc)}) != 1:
+                parser.error("OBS keyboard evidence requires --keys, --recording-start-utc and --recording-end-utc")
             stills = args.stills.absolute()
             if stills.exists() or stills.is_symlink():
                 raise ValueError(f"Stills directory already exists: {stills}")
@@ -227,6 +303,14 @@ def main():
                 staging = Path(temp) / "stills"
                 staging.mkdir()
                 entries = obs_timeline(source, staging, args.fps)
+                if args.keys:
+                    try:
+                        start_ms = start_epoch_ms(args.recording_start_utc)
+                        end_ms = start_epoch_ms(args.recording_end_utc)
+                    except ValueError:
+                        entries[0]["keyboardWarning"] = "No valid OBS take bounds."
+                    else:
+                        entries = include_keys(entries, args.keys, start_ms, end_ms)
                 staging.rename(stills)
         for entry in entries:
             print(json.dumps(entry, separators=(",", ":")))

@@ -10,9 +10,9 @@ o en WSL. Esta guía no habilita control remoto del escritorio.
 1. En el entorno donde ejecutes tu cliente, [instala las skills con `desktop`
    o `both`](../README.md#instalar-las-skills-compartidas). Si ya tienes
    `narrated-desktop-review`, integra el [SKILL.md actualizado](../skills/narrated-desktop-review/SKILL.md)
-   y copia [`scripts/select-evidence.py`](../skills/narrated-desktop-review/scripts/select-evidence.py)
-   a `scripts/` dentro de esa misma skill. El instalador no sobrescribe la
-   copia que ya usa tu cliente.
+   y copia el directorio [`scripts/`](../skills/narrated-desktop-review/scripts)
+   dentro de esa misma skill. El instalador no sobrescribe la copia que ya
+   usa tu cliente.
 2. Instala [WinApp CLI](https://github.com/microsoft/WinAppCli/releases/tag/v0.8.0)
    en Windows. Usa la versión 0.8.0 o una más reciente que incluya `ui record`
    con `--frames` y `--cursor`. Puedes instalarlo con WinGet o extraer el ZIP
@@ -109,13 +109,51 @@ imágenes seleccionadas. FFmpeg muestrea el video a 10 FPS para el análisis,
 sin modificarlo. Puedes repetir con `--fps 30` si importan estados fugaces.
 La captura de video no necesita Python. También puedes revisar el video a mano.
 
+### Teclas en una app de pruebas WinForms
+
+La captura de teclas es parte de la toma, no una opción que debas activar en
+cada revisión. Para habilitarla en una app, su compilación de pruebas debe
+integrar [`WinFormsReviewKeys.cs`](../skills/narrated-desktop-review/scripts/WinFormsReviewKeys.cs).
+En el hilo de la interfaz, crea el formulario y luego construye
+`new OpenCode.DesktopReview.WinFormsReviewKeys(form, evidenceDirectory)` con
+el formulario que se graba y el directorio local nuevo de esa toma. Mantén
+esa instancia durante la toma y llama a `Dispose()` en el mismo hilo al
+cerrar la sesión. No integres el componente en la compilación de producción.
+Una compilación existente de StaWiKon5 no registra teclas hasta integrarlo.
+
+Para una toma de duración fija, el agente ejecuta
+[`Record-WinAppReview.ps1`](../skills/narrated-desktop-review/scripts/Record-WinAppReview.ps1)
+en Windows PowerShell. El script activa el registro tras el primer fotograma
+de WinApp CLI, solo para el HWND que recibe el grabador. El plazo se mide
+con un reloj monotónico: cambiar la hora de Windows no lo prolonga. El
+registro se cierra al vencer el plazo o salir el grabador o el script,
+incluso si queda `recording.active`. Si el video se detiene antes de tiempo,
+WinApp puede seguir finalizándolo y el registro aún puede estar activo.
+En ese caso, el agente retira `recording.active` y confirma que no esté
+presente antes de que retomes trabajo con datos sensibles. No lo crees a mano.
+OBS y las tomas sin duración fija siguen con evidencia visual: aún no se
+activa la captura de teclas allí.
+
+`keys.ndjson` guarda los eventos que recibe el formulario o sus controles hijos:
+Tab, Shift+Tab, Enter, Escape, flechas, Home, End, PageUp, PageDown, Backspace,
+Delete y Ctrl+C/V/X. No identifica un pegado desde un menú ni con Shift+Insert.
+Otra ventana queda fuera, aunque pertenezca a la misma app. El registro no
+guarda letras sueltas, texto ni contenido del portapapeles.
+
+Al ejecutar el selector, el agente añade `--keys <ruta a keys.ndjson>` si la
+toma lo produjo. WinApp CLI aporta los tiempos en el manifiesto. Si ya hay
+un registro de la app separado para una toma de OBS sin pausas, se puede
+importar con `--recording-start-utc` y `--recording-end-utc`, ambos con su
+desfase horario. La asociación con el video es aproximada; una tecla
+recibida no prueba que la app ejecutó la acción.
+
 ### Texto visible
 
 El agente lee el **texto visible** en los fotogramas de antes y después. Por
 ejemplo, puede confirmar que el campo pasó de vacío a «Colombia», pero no
-distinguir solo por el video si se escribió o se pegó. El flujo no registra
-pulsaciones ni lee el portapapeles. Si el texto no se ve completo o no es
-legible, el agente lo indicará sin adivinarlo.
+distinguir solo por el video si se escribió o se pegó. Si existe evidencia de
+`Ctrl+V`, se informa por separado del texto visible. Si el texto no se ve
+completo o no es legible, el agente lo indicará sin adivinarlo.
 
 Mantén las evidencias fuera de Git. Evita capturar credenciales o datos reales.
 Si necesitas capturar un diálogo que no sale en el video, comprueba primero
