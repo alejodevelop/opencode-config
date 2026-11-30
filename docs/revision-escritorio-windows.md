@@ -8,11 +8,16 @@ o en WSL. Esta guía no habilita control remoto del escritorio.
 ## Instalar
 
 1. En el entorno donde ejecutes tu cliente, [instala las skills con `desktop`
-   o `both`](../README.md#instalar-las-skills-compartidas).
+   o `both`](../README.md#instalar-las-skills-compartidas). Si ya tienes
+   `narrated-desktop-review`, integra el [SKILL.md actualizado](../skills/narrated-desktop-review/SKILL.md)
+   y copia [`scripts/select-evidence.py`](../skills/narrated-desktop-review/scripts/select-evidence.py)
+   a `scripts/` dentro de esa misma skill. El instalador no sobrescribe la
+   copia que ya usa tu cliente.
 2. Instala [WinApp CLI](https://github.com/microsoft/WinAppCli/releases/tag/v0.8.0)
    en Windows. Usa la versión 0.8.0 o una más reciente que incluya `ui record`
-   con `--cursor`. Puedes instalarlo con WinGet o extraer el ZIP oficial para
-   tu arquitectura y usar la ruta completa a `winapp.exe`. En PowerShell:
+   con `--frames` y `--cursor`. Puedes instalarlo con WinGet o extraer el ZIP
+   oficial para tu arquitectura y usar la ruta completa a `winapp.exe`.
+   En PowerShell:
 
    ```powershell
    winget install Microsoft.winappcli --source winget
@@ -25,7 +30,7 @@ o en WSL. Esta guía no habilita control remoto del escritorio.
    en Windows. Añade una fuente de [Captura de ventana](https://obsproject.com/kb/window-capture-sources)
    para la app y comprueba el medidor del micrófono. Activa solo el audio que
    quieras registrar. Si usas notas escritas o dictadas por separado, basta
-   WinApp CLI para el video.
+   WinApp CLI para el video y el registro de clics. OBS no genera ese registro.
 
 ### Si el cliente está en WSL
 
@@ -54,19 +59,63 @@ en Windows.
    con `winapp ui list-windows -a <PID> --json`, usa su identificador (HWND)
    para guardar la inspección inicial y espera a que estés listo.
 2. Haz un clip corto de prueba. Comprueba que se vea el diálogo que vas a
-   usar, que se distingan los clics y, si usas OBS, que la voz sea audible.
+   usar, que el texto sea legible y, si usas OBS, que la voz sea audible.
    Con WinApp CLI, una prueba de 10 segundos en PowerShell se haría así,
    desde una carpeta de evidencias nueva y fuera del repositorio, con
    `$hwnd` ya asignado al identificador de la ventana verificada:
 
    ```powershell
-   winapp ui record -w $hwnd --cursor --duration-sec 10 --output prueba.mp4
+   winapp ui record -w $hwnd --frames --cursor --fps 10 --duration-sec 10 --output prueba.mp4
    ```
 
-3. Inicia la grabación acordada, recorre la app y señala qué esperabas y qué
-   pasó. Escribe **«terminé»** al acabar y detén la grabación según lo acordado.
-   Comprueba que el informe enlace el video, las capturas o diagnósticos y los
-   pasos con su resultado. El agente indicará si pudo reproducir el caso.
+   Haz al menos un clic dentro de la ventana y comprueba que aparezca con
+   coordenadas y tiempo en `prueba.frames/frames.ndjson`. La carpeta
+   `prueba.frames/` guarda los JPEG, su índice y un `manifest.json` que
+   indica si el índice quedó completo, parcial o truncado.
+   Empieza a 10 FPS para formularios; usa 15–30 FPS si importan animaciones
+   o estados fugaces. Si un grid no se lee, prueba a aumentar `--max-edge`.
+
+3. Inicia la grabación acordada. Para probar el flujo, haz un clic, cambia
+   una selección por teclado y abre un diálogo con datos ficticios. Indica
+   qué esperabas y qué pasó. Escribe **«terminé»** al acabar y detén la
+   grabación según lo acordado. Comprueba que el agente pueda reconstruir
+   el recorrido con tiempos, fotogramas legibles y diagnósticos relevantes,
+    sin inferir teclas a partir del video ni asumir qué control recibió cada
+    clic. El agente indicará si pudo reproducir el caso.
+
+## Qué recibe el agente
+
+El video original queda intacto. [OpenCode V2](https://opencode.ai/docs/attachments)
+no pasa video ni audio adjuntos al modelo. El selector genera `timeline.ndjson`
+al acabar la captura, **sin marcas manuales**, tanto con WinApp CLI como con OBS.
+Busca cambios pequeños y grandes, incluso cuando no hay un clic. El agente
+comprueba los candidatos en las imágenes, no los trata como diagnósticos.
+
+Para analizar, instala Python 3.10+ y [Pillow](https://pillow.readthedocs.io/en/stable/installation/basic-installation.html)
+en Windows o WSL. Para OBS añade [FFmpeg 5.1+](https://ffmpeg.org/download.html)
+al `PATH` del mismo entorno. Desde la raíz del repositorio en WSL, elige el
+comando de tu grabador (`evidencias` apunta a tu carpeta de evidencias):
+
+```bash
+python3 skills/narrated-desktop-review/scripts/select-evidence.py \
+  "$evidencias/prueba.frames" > "$evidencias/timeline.ndjson"
+
+python3 skills/narrated-desktop-review/scripts/select-evidence.py \
+  "$evidencias/prueba.mkv" --stills "$evidencias/stills" > "$evidencias/timeline.ndjson"
+```
+
+Con OBS también se acepta MP4. `stills` debe ser nueva y contiene solo las
+imágenes seleccionadas. FFmpeg muestrea el video a 10 FPS para el análisis,
+sin modificarlo. Puedes repetir con `--fps 30` si importan estados fugaces.
+La captura de video no necesita Python. También puedes revisar el video a mano.
+
+### Texto visible
+
+El agente lee el **texto visible** en los fotogramas de antes y después. Por
+ejemplo, puede confirmar que el campo pasó de vacío a «Colombia», pero no
+distinguir solo por el video si se escribió o se pegó. El flujo no registra
+pulsaciones ni lee el portapapeles. Si el texto no se ve completo o no es
+legible, el agente lo indicará sin adivinarlo.
 
 Mantén las evidencias fuera de Git. Evita capturar credenciales o datos reales.
 Si necesitas capturar un diálogo que no sale en el video, comprueba primero
